@@ -6,7 +6,7 @@ import datetime
 import requests
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
-CHAT_IDS = [c.strip() for c in os.environ["TELEGRAM_CHAT_ID"].split(",") if c.strip()]
+CHAT_IDS = [c.strip() for c in os.environ.get("TELEGRAM_CHAT_ID", "@barcatimes1,@fcbarcelonachatgroup").split(",") if c.strip()]
 GROQ_KEY = os.environ["GROQ_API_KEY"]
 MODEL = "llama-3.3-70b-versatile"
 
