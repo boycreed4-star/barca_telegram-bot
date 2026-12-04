@@ -1,126 +1,103 @@
-"""
-Posts a daily Barca trivia question to the channel as a native Telegram
-quiz poll (shows the correct answer automatically once people vote).
-
-Runs once a day via GitHub's own schedule. The question is chosen from
-today's date, so it cycles through the whole bank in order and needs no
-saved state between runs.
-
-Requires:
-    TELEGRAM_BOT_TOKEN - your bot's token from BotFather
-"""
-
-import json
 import os
-from datetime import datetime, timezone
-
+import sys
+import json
+import random
+import datetime
 import requests
 
-# ---- Configuration -------------------------------------------------------
+BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+CHAT_IDS = [c.strip() for c in os.environ["TELEGRAM_CHAT_ID"].split(",") if c.strip()]
+GROQ_KEY = os.environ["GROQ_API_KEY"]
+MODEL = "llama-3.3-70b-versatile"
 
-TARGET_CHANNEL = "@barcatimes1"
-TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
-
-QUESTIONS = [
-    {
-        "question": "Along with Barca, which two Spanish clubs have never been relegated from La Liga?",
-        "options": ["Real Madrid & Athletic Bilbao", "Sevilla & Valencia", "Atletico Madrid & Espanyol", "Villarreal & Real Betis"],
-        "correct": 0,
-        "explanation": "Barca, Real Madrid, and Athletic Bilbao are the only three clubs never relegated from La Liga.",
-    },
-    {
-        "question": "What does the nickname for Barca fans, 'cules', originally refer to?",
-        "options": ["A local Catalan dance", "Fans' backsides visible from outside the old stadium wall", "The street where the club was founded", "Their traditional chant"],
-        "correct": 1,
-        "explanation": "At the old Camp de la Industria stadium, fans sat on a wall with their backsides ('cul' in Catalan) visible to people outside.",
-    },
-    {
-        "question": "Which player holds the record for most official appearances for Barca, with 767?",
-        "options": ["Lionel Messi", "Xavi Hernandez", "Andres Iniesta", "Carles Puyol"],
-        "correct": 1,
-        "explanation": "Xavi made 767 official appearances for Barca between 1998 and 2015.",
-    },
-    {
-        "question": "Who was the first FC Barcelona player to win the Ballon d'Or, in 1960?",
-        "options": ["Johan Cruyff", "Luis Suarez Miro", "Lionel Messi", "Ladislao Kubala"],
-        "correct": 1,
-        "explanation": "Luis Suarez Miro (a Spanish midfielder, not the Uruguayan striker of the same name) won it in 1960.",
-    },
-    {
-        "question": "Founder Joan Gamper was forced to resign as club president in 1925 after fans did what during a match?",
-        "options": ["Boycotted the match", "Jeered the Spanish Royal March", "Threw objects at the referee", "Invaded the pitch"],
-        "correct": 1,
-        "explanation": "Fans jeered the Royal March in protest against Primo de Rivera's dictatorship, leading to the stadium's closure and Gamper's forced resignation.",
-    },
-    {
-        "question": "In which match did Messi become the first player to score 5 goals in a single Champions League game (2012)?",
-        "options": ["vs Real Madrid", "vs Bayer Leverkusen", "vs Arsenal", "vs Bayern Munich"],
-        "correct": 1,
-        "explanation": "Messi scored 5 times in a 7-1 win over Bayer Leverkusen on 7 March 2012.",
-    },
-    {
-        "question": "Which goalkeeper holds Barca's record for most consecutive minutes without conceding a goal (896 minutes, 2011-12 season)?",
-        "options": ["Marc-Andre ter Stegen", "Claudio Bravo", "Victor Valdes", "Antoni Ramallets"],
-        "correct": 2,
-        "explanation": "Victor Valdes went 896 minutes without conceding across all competitions in the 2011-12 season.",
-    },
-    {
-        "question": "When Johan Cruyff joined Barca from Ajax in 1973, his transfer fee set a world record. Roughly how much was it?",
-        "options": ["$500,000", "$1.2 million", "$5 million", "$10 million"],
-        "correct": 1,
-        "explanation": "Cruyff's transfer was around $1.2 million, a world record fee at the time.",
-    },
-    {
-        "question": "Under Franco's dictatorship, the club's name was changed in 1939 to remove Catalan influence. What was it renamed to?",
-        "options": ["Real Club Barcelona", "Club de Futbol Barcelona", "Sociedad Deportiva Barcelona", "Club Atletico Barcelona"],
-        "correct": 1,
-        "explanation": "The Catalan 'Futbol Club Barcelona' was reordered to the Spanish 'Club de Futbol Barcelona', and the Catalan flag was removed from the crest.",
-    },
-    {
-        "question": "Which academy is Barca's famous youth system known as?",
-        "options": ["La Fabrica", "La Masia", "La Cantera", "El Vivero"],
-        "correct": 1,
-        "explanation": "La Masia has produced stars like Messi, Xavi, Iniesta, and many more.",
-    },
+TOPICS = [
+    "Lionel Messi at Barcelona", "Barcelona Champions League finals",
+    "La Masia graduates", "El Clasico history", "Camp Nou and stadium history",
+    "Barcelona legendary managers", "Johan Cruyff era and Dream Team",
+    "Pep Guardiola's Barcelona (2008-2012)", "Xavi and Iniesta",
+    "Barcelona all-time top scorers", "Barcelona transfer records",
+    "Barcelona La Liga titles", "Copa del Rey history",
+    "Barcelona goalkeepers", "Barcelona defenders through history",
+    "Ronaldinho at Barcelona", "The 2009 sextuple season",
+    "The 2015 treble season", "Luis Suarez, Messi and Neymar (MSN)",
+    "Barcelona club founding and history", "Barcelona club presidents",
+    "Barcelona women's team", "Barcelona in the Club World Cup",
+    "Barcelona's famous comebacks", "Barcelona kit and club badge history",
+    "Barcelona and the Spanish Super Cup", "Barcelona players who won the Ballon d'Or",
+    "Barcelona current squad", "Barcelona youth stars like Lamine Yamal and Pedri",
+    "Barcelona UEFA Super Cup and Cup Winners' Cup",
 ]
+DIFFICULTY = ["easy", "medium", "hard"]
 
 
-# ---- Question selection -----------------------------------------------------
-
-
-def pick_question_for_today():
-    """Pick by date: one new question per day, cycling through the bank."""
-    day_number = datetime.now(timezone.utc).toordinal()
-    return QUESTIONS[day_number % len(QUESTIONS)]
-
-
-# ---- Telegram -----------------------------------------------------------------
-
-
-def send_quiz(question_data):
-    resp = requests.post(
-        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPoll",
-        data={
-            "chat_id": TARGET_CHANNEL,
-            "question": f"⚽ Barca Trivia: {question_data['question']}",
-            "options": json.dumps(question_data["options"]),
-            "type": "quiz",
-            "correct_option_id": question_data["correct"],
-            "explanation": question_data["explanation"],
-            "is_anonymous": True,  # required for channel polls
-        },
-        timeout=20,
+def generate_question(topic, difficulty, today):
+    prompt = (
+        f"Write ONE multiple-choice trivia question about FC Barcelona.\n"
+        f"Topic: {topic}\nDifficulty: {difficulty}\nSeed date: {today}\n\n"
+        "Rules:\n"
+        "- Only use well-known facts you are very sure about.\n"
+        "- Exactly 4 options, only one correct.\n"
+        "- Question under 250 characters, each option under 90 characters.\n"
+        "- Explanation under 180 characters.\n"
+        'Reply ONLY with JSON: {"question": "...", "options": ["a","b","c","d"], '
+        '"correct_index": 0, "explanation": "..."}'
     )
-    resp.raise_for_status()
-
-
-# ---- Main -------------------------------------------------------------------
+    r = requests.post(
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization": f"Bearer {GROQ_KEY}"},
+        json={
+            "model": MODEL,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.9,
+            "response_format": {"type": "json_object"},
+        },
+        timeout=60,
+    )
+    r.raise_for_status()
+    data = json.loads(r.json()["choices"][0]["message"]["content"])
+    opts = data["options"]
+    ci = int(data["correct_index"])
+    assert len(opts) == 4 and 0 <= ci < 4
+    assert len(data["question"]) <= 300 and all(len(o) <= 100 for o in opts)
+    return data["question"], opts, ci, data.get("explanation", "")[:200]
 
 
 def main():
-    question_data = pick_question_for_today()
-    send_quiz(question_data)
-    print(f"Posted quiz: {question_data['question']}")
+    today = datetime.date.today()
+    n = today.toordinal()
+    topic = TOPICS[n % len(TOPICS)]
+    difficulty = DIFFICULTY[(n // len(TOPICS)) % 3]
+
+    result = None
+    for attempt in range(3):
+        try:
+            result = generate_question(topic, difficulty, today.isoformat())
+            break
+        except Exception as e:
+            print(f"Attempt {attempt + 1} failed: {e}")
+    if not result:
+        sys.exit("Could not generate a question")
+
+    question, options, ci, explanation = result
+    correct_text = options[ci]
+    random.shuffle(options)
+    ci = options.index(correct_text)
+
+    for chat_id in CHAT_IDS:
+        resp = requests.post(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/sendPoll",
+            json={
+                "chat_id": chat_id,
+                "question": f"🔵🔴 Barca Quiz: {question}"[:300],
+                "options": options,
+                "type": "quiz",
+                "correct_option_id": ci,
+                "explanation": explanation,
+                "is_anonymous": True,
+            },
+            timeout=30,
+        )
+        print(chat_id, resp.status_code, resp.text[:200])
 
 
 if __name__ == "__main__":
